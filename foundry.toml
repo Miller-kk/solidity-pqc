@@ -12,4 +12,11 @@ via_ir = true
 ffi = false
 # the 100-vector Falcon KAT test parses a 1.2 MB JSON file in EVM memory
 gas_limit = 72057594037927935
+# BonsaiVerifier unrolls BLAKE2s into one large Yul function that the IR
+# pipeline cannot lay out on the stack; it is built with the legacy pipeline.
+# 20,000 runs keeps its 32-byte lane masks as literals (2,000 computes them:
+# 10.3M gas instead of 6.9M) without inlining the compression into each of
+# its five callers (200,000 does: 60 kB, over the 24,576-byte limit).
+additional_compiler_profiles = [{ name = "legacy", via_ir = false, optimizer_runs = 20000 }]
+compilation_restrictions = [{ paths = "src/experimental/BonsaiVerifier.sol", via_ir = false }]
 fs_permissions = [{ access = "read", path = "./helpers" }, { access = "read", path = "./test" }]

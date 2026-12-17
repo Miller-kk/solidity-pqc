@@ -17,3 +17,5 @@ jobs:
           version: stable
       - run: forge --version
       - run: forge test -vv
+      # the generated verifier matches its template and generator
+      - run: python3 tools/gen_bonsai.py && git diff --exit-code src/experimental/BonsaiVerifier.sol

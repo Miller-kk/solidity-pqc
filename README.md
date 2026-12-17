@@ -166,6 +166,22 @@ The gas differences come from calldata, not from arithmetic: the same kernel run
 
 `SLHDSASHA2128sVerifier` has no state and no helper contract: every hash is SHA-256 through the precompile, about 2,100 calls per verification. Unlike the other two, nobody but its author has reviewed it.
 
+## Experimental: Bonsai (Zcash)
+
+`src/experimental/BonsaiVerifier.sol` verifies Bonsai (`ZPQ-B2SB-160`) signatures, the hash-based scheme Zcash uses for transparent outputs since NU8 (ZIP 273 / 274), as specified by [valargroup/bonsai](https://github.com/valargroup/bonsai) 0.4.0. Same interface as the others: a 40-byte public key, a 7,812-byte signature.
+
+| | Execution gas | Whole transaction |
+| --- | ---: | ---: |
+| `BonsaiVerifier` | 6,897,688 | 7,045,292 |
+
+**This is not a scheme to choose for an EVM account.** It costs about 19 times what Falcon-512 does here. Bonsai hashes with BLAKE2s, which the EVM has no precompile for, so the ~650 compressions of a verification run as contract code, about 10,000 gas each. It is in this repository for one purpose: checking, on an EVM chain, a signature made by a Zcash key.
+
+- All 36 cases of the reference `kat.json` give the reference verdict: 11 valid signatures in both key modes, with and without context, and 25 rejections (wrong digit sum, leading bit set, changed randomizer, secret, path, counter, context, key, length).
+- Nodes are 20 bytes: the reference targets 160-bit classical preimage resistance, not the same level as the three verifiers above. Its README says parts of the construction still require review.
+- A Bonsai key has a signing budget (512 one-time keys in regular mode, 65,536 in custody mode). That is the signer's to keep; the verifier does not see it.
+- The contract is generated: `python3 tools/gen_bonsai.py` writes it from `tools/BonsaiVerifier.sol.in`, deriving the unrolled BLAKE2s rounds from the RFC 7693 permutation table.
+- It must be compiled with the legacy pipeline (`via_ir = false`) at about 20,000 optimizer runs; the IR pipeline fails on the unrolled compression. `foundry.toml` does this with a compiler profile restricted to that file. It is not part of `script/Deploy.s.sol`.
+
 ## Things to know before using it
 
 - **No domain binding.** A verifier checks a signature over `hash` and nothing else. The account must make `hash` commit to the chain and to itself (an EIP-712 digest, an ERC-4337 userOpHash), or a signature is also valid elsewhere.

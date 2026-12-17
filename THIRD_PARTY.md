@@ -12,13 +12,15 @@
 
 According to the upstream commit log, `helpers/f1600_170.hex` builds on the Keccak-f[1600] core of MuncleUscles/pq-ratchets (CC0-1.0 OR MIT OR Apache-2.0, MIT elected upstream).
 
+`test/experimental/vectors/bonsai_kat.json` is `vectors/kat.json` of valargroup/bonsai at 59e93709de (zpq-blake2-160 0.4.0, Apache-2.0), reduced to the fields the test reads (name, valid, public key, message, context, signature) with `0x` prefixes added. `src/experimental/BonsaiVerifier.sol` is written here from that repository's specification; no code is taken from it.
+
 ## Changed after vendoring
 
 - `test/mldsa/dilithiumKATS.t.sol`: the vector moved into `_vector()`, import paths.
 
 ## Written here
 
-- `src/interfaces/`, `src/examples/`, `script/`, `js/`
+- `src/interfaces/`, `src/examples/`, `src/experimental/`, `script/`, `js/`, `tools/`
 - `src/falcon/Falcon512Verifier.sol`, `src/mldsa/MLDSA44Verifier.sol`, `src/slhdsa/SLHDSASHA2128sVerifier.sol`
 - every test except `test/mldsa/dilithiumKATS.t.sol`
 - `test/mldsa/vectors/mldsa44.json`, `test/slhdsa/vectors/slhdsa_sha2_128s.json`, `test/falcon/vectors/falcon512_noble.json`: generated with `@noble/post-quantum` (MIT) by the `gen.mjs` next to them.
