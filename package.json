@@ -1,0 +1,8 @@
+{
+  "name": "solidity-pqc",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Post-quantum signature verification for the EVM (Falcon-512, ML-DSA-44). Unaudited.",
+  "license": "MIT",
+  "files": ["src", "helpers", "LICENSE", "THIRD_PARTY.md"]
+}

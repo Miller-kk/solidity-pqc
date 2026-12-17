@@ -1,0 +1,5 @@
+CodeKeyTest:testVerify() (gas: 888800)
+CodeKeyTest:test_gas_codeKey_vs_calldataKey() (gas: 16757396)
+Falcon512Test:test_gas_verify() (gas: 107097957)
+KATDilithiumTest:testVerify() (gas: 888979)
+SLHDSASHA2128sTest:test_gas_verify() (gas: 8962484)

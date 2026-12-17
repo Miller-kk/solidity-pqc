@@ -1,0 +1,23 @@
+# Third-party code
+
+`src/mldsa/ZKNOX_*.sol` and `src/falcon/ZKNOX_*.sol` are vendored **unmodified** from the repositories below. The copyright headers of the files are untouched.
+
+| Source | Commit | What | License |
+| --- | --- | --- | --- |
+| ZKNoxHQ/ETHDILITHIUM, branch `perf/dot-kernels` | 3c8a728 | ML-DSA-44 verifier and kernels, `helpers/f1600_170.hex`, the KAT vector | MIT |
+| ZKNoxHQ/ETHFALCON, branch `exp/pq-verifier-gas` | 78e591f | Falcon-512 verifier (eight-lane) and kernels, `helpers/f1600_zknox.hex`, `test/falcon/vectors/falcon512_vectors.json` | MIT |
+| 0xsequence/sstore2 | submodule | storing a key as contract code | MIT |
+| ZKNOXHQ/InterfaceVerifier | submodule | `ISigVerifier` | MIT |
+| foundry-rs/forge-std | submodule | tests | MIT / Apache-2.0 |
+
+According to the upstream commit log, `helpers/f1600_170.hex` builds on the Keccak-f[1600] core of MuncleUscles/pq-ratchets (CC0-1.0 OR MIT OR Apache-2.0, MIT elected upstream).
+
+## Changed after vendoring
+
+- `test/mldsa/dilithiumKATS.t.sol`: the vector moved into `_vector()`, import paths.
+
+## Written here
+
+- `src/slhdsa/SLHDSASHA2128s.sol`, `test/slhdsa/SLHDSASHA2128s.t.sol`
+- `src/mldsa/MLDSA44CodeKey.sol`, `test/mldsa/CodeKey.t.sol`, `test/falcon/Falcon512.t.sol`, `test/F1600Helper.sol`
+- `test/mldsa/vectors/mldsa44.json`, `test/slhdsa/vectors/slhdsa_sha2_128s.json`: generated with `@noble/post-quantum` (MIT) by the `gen.mjs` next to them.
