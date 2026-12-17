@@ -102,7 +102,8 @@ contract SLHDSASHA2128sVerifierTest is Test {
             if (cd[i] == 0) zeros++;
         }
         uint256 standard = 4 * zeros + 16 * (cd.length - zeros);
-        console.log("execution", worst, "calldata", standard);
+        console.log("SLH-DSA-SHA2-128s");
+        console.log("  execution", worst, "calldata", standard);
         console.log("  transaction", 21000 + worst + standard);
         console.log("  floor EIP-7976 (64/byte)", 21000 + 64 * cd.length);
     }

@@ -23,6 +23,46 @@ Gas is what `forge test -vv` prints for one verification with every contract col
 
 Falcon and ML-DSA are lattice-based, SLH-DSA is hash-based. Pick Falcon for gas, ML-DSA for a finalized standard, SLH-DSA if you only want to rely on hash functions.
 
+## Cost in ETH
+
+Gas times the gas price. A verification transaction at three gas prices:
+
+| One verification | Gas | at 0.1 gwei | at 1 gwei | at 10 gwei |
+| --- | ---: | ---: | ---: | ---: |
+| Falcon-512, expanded signature | 371,485 | 0.000037 ETH | 0.000371 ETH | 0.003715 ETH |
+| Falcon-512, compressed signature | 528,349 | 0.000053 ETH | 0.000528 ETH | 0.005283 ETH |
+| ML-DSA-44 | 791,489 | 0.000079 ETH | 0.000791 ETH | 0.007915 ETH |
+| SLH-DSA-SHA2-128s | 864,462 | 0.000086 ETH | 0.000864 ETH | 0.008645 ETH |
+| A plain ETH transfer, for scale | 21,000 | 0.000002 ETH | 0.000021 ETH | 0.00021 ETH |
+
+Registering a key, once: about 0.0083 ETH for ML-DSA-44 and 0.0008 ETH for Falcon-512 at 1 gwei (execution gas of `register`, below). SLH-DSA registration stores nothing.
+
+These are L1 figures for a transaction that does nothing but verify. On a rollup, execution is priced by the rollup and the signature bytes by its data cost, so the ratio between schemes changes: signature size matters more there.
+
+The gas numbers come from the test suite, which measures each verifier with every contract cold. `forge test --match-test test_gas -vv` prints:
+
+```
+  Falcon-512 register (once per key, execution): 779525
+  Falcon-512 verify, compressed signature
+    execution 495297 calldata 12052
+    transaction 528349 EIP-7976 floor 76552
+  Falcon-512 verify, expanded signature
+    execution 334549 calldata 15936
+    transaction 371485 EIP-7976 floor 103176
+  ML-DSA-44 register (once per key, execution): 8305519
+  ML-DSA-44 verify
+    execution 730649 calldata 39840
+    transaction 791489 EIP-7976 floor 189192
+  ML-DSA-44 upstream, key in calldata
+    execution 728859 calldata 308668
+    transaction 1058527 EIP-7976 floor 1544968
+  SLH-DSA-SHA2-128s
+    execution 716522 calldata 126940
+    transaction 864462
+```
+
+`transaction` is execution + calldata + 21,000. `EIP-7976 floor` is the minimum the same transaction would cost with calldata priced at 64 gas per byte.
+
 ## Install
 
 ```bash
@@ -100,24 +140,29 @@ import { expandSignature } from 'solidity-pqc/js/falcon512.mjs';
 const signature = expandSignature(falcon512.sign(hash, secretKey));
 ```
 
-## What is whose
+## Compared with the upstream verifiers
 
-The Falcon and ML-DSA verification kernels are ZKNox's optimized branches of [ETHFALCON](https://github.com/ZKNoxHQ/ETHFALCON) and [ETHDILITHIUM](https://github.com/ZKNoxHQ/ETHDILITHIUM), vendored unmodified ([THIRD_PARTY.md](THIRD_PARTY.md)). The cost of the verification arithmetic is their work.
+The Falcon and ML-DSA verification kernels are ZKNox's optimized branches of [ETHFALCON](https://github.com/ZKNoxHQ/ETHFALCON) and [ETHDILITHIUM](https://github.com/ZKNoxHQ/ETHDILITHIUM), vendored unmodified ([THIRD_PARTY.md](THIRD_PARTY.md)). The cost of the verification arithmetic is their work; this repository does not make it faster. What it changes is everything around the kernels:
 
-Written here, around those kernels:
+| | Upstream verifier, used directly | Here |
+| --- | --- | --- |
+| Public key input | A form computed off chain by upstream's Python tools (ML-DSA: 21 KB expanded key; Falcon: partial NTT of h) | The standard public key; `register` computes that form on chain |
+| Is the key a real public key? | ML-DSA: not checked. Any blob of the right shape is accepted, coefficients are not range-checked, and a malformed key verifies forgeries | A key exists only as the output of `register`; `verify` refuses anything else |
+| Where the key lives | In the calldata of every verification | Stored once as contract code |
+| Falcon signature input | 32 words in upstream's own layout | The standard compressed signature, or the same decoded off chain by `js/falcon512.mjs` |
+| Interface | Different per scheme | `register` + ERC-7913 `verify` on all three |
+| ML-DSA-44, one verification | 1,058,527 gas | 791,489 gas (-25%) |
+| ML-DSA-44 with calldata at 64 gas/byte (EIP-7976) | 1,544,968 gas | 791,489 gas (-49%) |
+| Falcon-512, one verification | 388,823 gas | 371,485 gas (-4%) |
+| Hash-based option | none | `SLHDSASHA2128sVerifier`, written from FIPS 205 |
+| Deployment | per-repository scripts, Python environment | one `forge script` |
+| Running the tests | needs FFI and a Python virtualenv | `forge test`, no FFI |
 
-- **Standard inputs.** The kernels take keys and signatures in forms computed off chain by their own Python tools. `register` computes those forms on chain from the standard public key: for ML-DSA-44 ExpandA, NTT(t1 · 2^13) and tr; for Falcon-512 the partial NTT of h. Both are tested byte for byte against what the upstream tools produced. The Falcon verifier also decodes standard signatures.
-- **Keys that are what they claim.** The upstream ML-DSA verifier accepts any expanded key of the right shape, and a malformed one verifies forgeries. Here a key exists only as the output of `register`, and `verify` refuses anything else.
-- **Keys out of calldata.** The ML-DSA expanded key is 21 KB. Upstream sends it with every verification; here it is stored once as contract code.
+Both `register` functions are tested byte for byte against what the upstream tools produced: the ML-DSA expansion on the upstream KAT key, the Falcon key form on NIST KAT keys.
 
-  | One ML-DSA-44 verification | Today | With calldata at 64 gas/byte (EIP-7976) |
-  | --- | ---: | ---: |
-  | Upstream (key in calldata) | 1,058,527 | 1,544,968 |
-  | `MLDSA44Verifier` | 791,489 | 791,489 |
+The gas differences come from calldata, not from arithmetic: the same kernel runs in both columns. They are paid for at registration, about 8.3M gas for an ML-DSA-44 key and 0.78M for a Falcon-512 key, once. For ML-DSA that is recovered after about 31 verifications at today's calldata price, about 11 with EIP-7976. For a key used fewer times than that, the upstream calldata form is cheaper.
 
-- **`SLHDSASHA2128sVerifier`**, written from FIPS 205. No state and no helper contract: every hash is SHA-256 through the precompile, about 2,100 calls per verification. Unlike the other two, nobody but its author has reviewed it.
-
-Registration is not free: about 8.3M gas for an ML-DSA-44 key and 0.78M for a Falcon-512 key (execution, once per key). For ML-DSA that pays for itself after about 31 verifications at today's calldata price, about 11 with EIP-7976. SLH-DSA registration stores nothing.
+`SLHDSASHA2128sVerifier` has no state and no helper contract: every hash is SHA-256 through the precompile, about 2,100 calls per verification. Unlike the other two, nobody but its author has reviewed it.
 
 ## Things to know before using it
 
