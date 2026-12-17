@@ -45,6 +45,37 @@ Registration costs about 8.3M gas (execution), once per key. It pays for itself 
 
 Unlike the other two, this verifier has not been reviewed by anyone but its author.
 
+## Install
+
+```bash
+npm install solidity-pqc
+```
+
+The vendored sources import two small libraries by remapping, so a Foundry project needs:
+
+```toml
+# foundry.toml
+libs = ["node_modules"]
+solc_version = "0.8.30"
+evm_version = "osaka"
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+remappings = [
+  "solidity-pqc/=node_modules/solidity-pqc/src/",
+  "sstore2/=node_modules/solidity-pqc/lib/sstore2/contracts/",
+  "InterfaceVerifier/=node_modules/solidity-pqc/lib/InterfaceVerifier/src/",
+]
+```
+
+```solidity
+import {ZKNOX_falcon8} from "solidity-pqc/falcon/ZKNOX_falcon8.sol";
+import {MLDSA44CodeKey} from "solidity-pqc/mldsa/MLDSA44CodeKey.sol";
+import {SLHDSASHA2128s} from "solidity-pqc/slhdsa/SLHDSASHA2128s.sol";
+```
+
+Deploy each verifier as its own contract and call it; do not inherit from it. The ML-DSA and Falcon verifiers are close to the 24,576-byte contract size limit and only reach the gas figures above with these compiler settings.
+
 ## Things to know before using it
 
 - **Only use ML-DSA pointers that `register` created.** `verify` does not check where a pointer came from (that would be a storage read per verification). An account checks `registered(pointer)` once, when it stores the pointer, and from then on only passes the pointer it stored.
