@@ -37,7 +37,7 @@ Gas times the gas price. A verification transaction at three gas prices:
 | SLH-DSA-SHA2-128s | 864,462 | 0.000086 ETH | 0.000864 ETH | 0.008645 ETH |
 | A plain ETH transfer, for scale | 21,000 | 0.000002 ETH | 0.000021 ETH | 0.00021 ETH |
 
-Registering a key, once: about 0.0083 ETH for ML-DSA-44 and 0.0008 ETH for Falcon-512 at 1 gwei (execution gas of `register`, below). SLH-DSA registration stores nothing.
+Registering a key, once: about 0.0070 ETH for ML-DSA-44 and 0.0008 ETH for Falcon-512 at 1 gwei (execution gas of `register`, below). SLH-DSA registration stores nothing.
 
 These are L1 figures for a transaction that does nothing but verify. On a rollup, execution is priced by the rollup and the signature bytes by its data cost, so the ratio between schemes changes: signature size matters more there.
 
@@ -51,7 +51,7 @@ The gas numbers come from the test suite, which measures each verifier with ever
   Falcon-512 verify, expanded signature
     execution 334549 calldata 15936
     transaction 371485 EIP-7976 floor 103176
-  ML-DSA-44 register (once per key, execution): 8305519
+  ML-DSA-44 register (once per key, execution): 6980946
   ML-DSA-44 verify
     execution 730649 calldata 39840
     transaction 791489 EIP-7976 floor 189192
@@ -162,7 +162,7 @@ The Falcon and ML-DSA verification kernels are ZKNox's optimized branches of [ET
 
 Both `register` functions are tested byte for byte against what the upstream tools produced: the ML-DSA expansion on the upstream KAT key, the Falcon key form on NIST KAT keys.
 
-The gas differences come from calldata, not from arithmetic: the same kernel runs in both columns. They are paid for at registration, about 8.3M gas for an ML-DSA-44 key and 0.78M for a Falcon-512 key, once. For ML-DSA that is recovered after about 31 verifications at today's calldata price, about 11 with EIP-7976. For a key used fewer times than that, the upstream calldata form is cheaper.
+The gas differences come from calldata, not from arithmetic: the same kernel runs in both columns. They are paid for at registration, about 7.0M gas for an ML-DSA-44 key and 0.78M for a Falcon-512 key, once. For ML-DSA that is recovered after about 26 verifications at today's calldata price, about 9 with EIP-7976. For a key used fewer times than that, the upstream calldata form is cheaper.
 
 `SLHDSASHA2128sVerifier` has no state and no helper contract: every hash is SHA-256 through the precompile, about 2,100 calls per verification. Unlike the other two, nobody but its author has reviewed it.
 
