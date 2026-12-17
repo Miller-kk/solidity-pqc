@@ -21,6 +21,8 @@ bytes4 result = verifier.verify(key, hash, signature);      // 0x024ad318 if val
 
 Gas is what `forge test -vv` prints for one verification with every contract cold: execution, and execution + calldata + the 21,000 base. Falcon is measured with the signature expanded off chain (see below); a compressed signature costs 495,297 / 528,349.
 
+Against calling the upstream verifiers directly, a verification transaction costs 25% less for ML-DSA-44 (49% less once calldata is priced at 64 gas per byte) and 4% less for Falcon-512, because keys no longer travel in calldata. The arithmetic is the same; see [the comparison](#compared-with-the-upstream-verifiers).
+
 Falcon and ML-DSA are lattice-based, SLH-DSA is hash-based. Pick Falcon for gas, ML-DSA for a finalized standard, SLH-DSA if you only want to rely on hash functions.
 
 ## Cost in ETH
