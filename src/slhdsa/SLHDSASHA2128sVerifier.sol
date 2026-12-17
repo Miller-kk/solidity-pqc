@@ -56,23 +56,44 @@ contract SLHDSASHA2128sVerifier is IPQVerifier {
         assembly ("memory-safe") {
             // Every F, H and T_l is Trunc_16(SHA-256(PK.seed || 0^48 || ADRSc || M)).
             // buf holds that input: [0, 64) the seed block, written once;
-            // [64, 86) the 22-byte compressed address; the message from 86.
-            // tmp collects the FORS roots / WOTS chain ends before they are hashed.
+            // [64, 86) the 22-byte compressed address (at ap); the message from
+            // mp = buf + 86. tmp collects the FORS roots / WOTS chain ends.
             let buf := mload(0x40)
             let tmp := add(buf, 0x2c0)
             mstore(0x40, add(buf, 0x540))
-            let key := calldataload(pk.offset)
-            mstore(buf, and(key, not(0xffffffffffffffffffffffffffffffff)))
-            mstore(add(buf, 32), 0)
-            let root := and(key, 0xffffffffffffffffffffffffffffffff)
-
+            let root
+            {
+                let key := calldataload(pk.offset)
+                mstore(buf, and(key, not(0xffffffffffffffffffffffffffffffff)))
+                mstore(add(buf, 32), 0)
+                root := and(key, 0xffffffffffffffffffffffffffffffff)
+            }
             // ADRSc as a 176-bit value: layer (8) | tree (64) | type (8) | three
-            // 32-bit words. Stored at buf + 54, its ten zero top bytes fall on the
-            // zero tail of the seed block.
-            function th(b, adrs, len) -> r {
-                mstore(add(b, 54), adrs)
-                if iszero(staticcall(gas(), 2, b, len, 0, 32)) { revert(0, 0) }
-                r := shr(128, mload(0))
+            // 32-bit words. Stored at ap, its ten zero top bytes fall on the zero
+            // tail of the seed block.
+            let ap := add(buf, 54)
+            let mp := add(buf, 86)
+            // The precompile only fails when out of gas. Its successes are
+            // collected here and checked once, at the end.
+            let good := 1
+
+            // Climbs `height` levels of a Merkle tree (Alg. 17, Alg. 11). The
+            // node is at mp + 16 * (idx & 1); each level copies the 16-byte
+            // authentication node from p beside it (calldatacopy writes exactly
+            // 16 bytes, so the order does not matter) and the precompile writes
+            // the parent straight where the next level wants it. Both trees end
+            // with idx = 0, so the root is left at mp.
+            function climb(b, a, m, adrs, ti, idx, height, p) -> q, done {
+                done := 1
+                for { let j := 1 } iszero(gt(j, height)) { j := add(j, 1) } {
+                    calldatacopy(sub(add(m, 16), shl(4, and(idx, 1))), p, 16)
+                    p := add(p, 16)
+                    idx := shr(1, idx)
+                    ti := shr(1, ti)
+                    mstore(a, or(adrs, or(shl(32, j), ti)))
+                    done := and(done, staticcall(gas(), 2, b, 118, add(m, shl(4, and(idx, 1))), 32))
+                }
+                q := p
             }
 
             // md = the first 21 bytes (14 indices of 12 bits), then 7 bytes for the
@@ -89,30 +110,21 @@ contract SLHDSASHA2128sVerifier is IPQVerifier {
                 for { let i := 0 } lt(i, 14) { i := add(i, 1) } {
                     let idx := and(shr(sub(244, mul(12, i)), D), 0xfff)
                     let ti := add(shl(12, i), idx)
-                    mstore(add(buf, 86), calldataload(p))
-                    node := th(buf, or(base, ti), 102)
-                    p := add(p, 16)
-                    // a 32-byte store also covers the 16 bytes after its value,
-                    // so the left half of the pair is always written first
-                    for { let j := 0 } lt(j, 12) { j := add(j, 1) } {
-                        ti := shr(1, ti)
-                        switch and(shr(j, idx), 1)
-                        case 0 {
-                            mstore(add(buf, 86), shl(128, node))
-                            mstore(add(buf, 102), calldataload(p))
-                        }
-                        default {
-                            mstore(add(buf, 86), calldataload(p))
-                            mstore(add(buf, 102), shl(128, node))
-                        }
-                        node := th(buf, or(base, or(shl(32, add(j, 1)), ti)), 118)
-                        p := add(p, 16)
-                    }
-                    mstore(add(tmp, shl(4, i)), shl(128, node))
+                    // the leaf F(sk), written where the first level wants it
+                    mstore(mp, calldataload(p))
+                    mstore(ap, or(base, ti))
+                    good := and(good, staticcall(gas(), 2, buf, 102, add(mp, shl(4, and(idx, 1))), 32))
+                    let done
+                    p, done := climb(buf, ap, mp, base, ti, idx, 12, add(p, 16))
+                    good := and(good, done)
+                    // a 32-byte store: its 16 extra bytes are overwritten next
+                    mstore(add(tmp, shl(4, i)), mload(mp))
                 }
                 // T_k over the 14 roots, type 4 (FORS_ROOTS), key pair = leaf
-                mcopy(add(buf, 86), tmp, 224)
-                node := th(buf, or(or(shl(104, tree), shl(96, 4)), shl(64, leaf)), 310)
+                mcopy(mp, tmp, 224)
+                mstore(ap, or(or(shl(104, tree), shl(96, 4)), shl(64, leaf)))
+                good := and(good, staticcall(gas(), 2, buf, 310, 0, 32))
+                node := shr(128, mload(0))
             }
 
             // ht_verify (Alg. 13): seven XMSS layers, each a WOTS+ signature of the
@@ -124,50 +136,68 @@ contract SLHDSASHA2128sVerifier is IPQVerifier {
                 // checksum digits; digit v is chained 15 - v more times.
                 // Address: type 0 (WOTS_HASH), key pair = leaf, chain, hash.
                 let base := or(lt_, shl(64, leaf))
-                let csum := 0
+                // The 35 digits as one stream, read from the top: the 32 nibbles
+                // of node, then the checksum sum(15 - v) = 480 - sum(v) as three
+                // (12 bits, toByte(csum << 4, 2) read as nibbles). The nibble sum
+                // is taken in parallel: bytes, then 16-bit lanes, then one
+                // multiply adds the eight lanes into the top one.
+                let m
+                {
+                    let x := add(
+                        and(node, 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f),
+                        and(shr(4, node), 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f)
+                    )
+                    x := add(and(x, 0x00ff00ff00ff00ff00ff00ff00ff00ff), and(shr(8, x), 0x00ff00ff00ff00ff00ff00ff00ff00ff))
+                    x := and(shr(112, mul(x, 0x00010001000100010001000100010001)), 0xffff)
+                    m := or(shl(128, node), shl(116, sub(480, x)))
+                }
                 for { let i := 0 } lt(i, 35) { i := add(i, 1) } {
-                    let v
-                    switch lt(i, 32)
-                    case 1 {
-                        v := and(shr(sub(124, shl(2, i)), node), 0xf)
-                        csum := add(csum, sub(15, v))
-                    }
-                    default { v := and(shr(shl(2, sub(34, i)), csum), 0xf) }
+                    let v := shr(252, m)
+                    m := shl(4, m)
                     // the chain runs in place: each digest is written back over the
                     // message (its 16 extra bytes land past the 102 hashed ones)
-                    mstore(add(buf, 86), calldataload(p))
+                    mstore(mp, calldataload(p))
                     p := add(p, 16)
+                    // four steps per iteration, then two, then one
                     let a := or(base, shl(32, i))
-                    for {} lt(v, 15) { v := add(v, 1) } {
-                        mstore(add(buf, 54), or(a, v))
-                        if iszero(staticcall(gas(), 2, buf, 102, add(buf, 86), 32)) { revert(0, 0) }
+                    for {} lt(v, 12) { v := add(v, 4) } {
+                        mstore(ap, or(a, v))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
+                        mstore(ap, or(a, add(v, 1)))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
+                        mstore(ap, or(a, add(v, 2)))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
+                        mstore(ap, or(a, add(v, 3)))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
                     }
-                    mcopy(add(tmp, shl(4, i)), add(buf, 86), 16)
+                    if lt(v, 14) {
+                        mstore(ap, or(a, v))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
+                        mstore(ap, or(a, add(v, 1)))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
+                        v := add(v, 2)
+                    }
+                    if lt(v, 15) {
+                        mstore(ap, or(a, v))
+                        good := and(good, staticcall(gas(), 2, buf, 102, mp, 32))
+                    }
+                    mcopy(add(tmp, shl(4, i)), mp, 16)
                 }
-                // T_len over the 35 chain ends, type 1 (WOTS_PK), key pair = leaf
-                mcopy(add(buf, 86), tmp, 560)
-                node := th(buf, or(or(lt_, shl(96, 1)), shl(64, leaf)), 646)
+                // T_len over the 35 chain ends, type 1 (WOTS_PK), key pair = leaf,
+                // written where the first tree level wants it
+                mcopy(mp, tmp, 560)
+                mstore(ap, or(or(lt_, shl(96, 1)), shl(64, leaf)))
+                good := and(good, staticcall(gas(), 2, buf, 646, add(mp, shl(4, and(leaf, 1))), 32))
 
                 // xmss_pkFromSig (Alg. 11), type 2 (TREE): tree height, tree index
-                base := or(lt_, shl(96, 2))
-                let ti := leaf
-                for { let j := 0 } lt(j, 9) { j := add(j, 1) } {
-                    ti := shr(1, ti)
-                    switch and(shr(j, leaf), 1)
-                    case 0 {
-                        mstore(add(buf, 86), shl(128, node))
-                        mstore(add(buf, 102), calldataload(p))
-                    }
-                    default {
-                        mstore(add(buf, 86), calldataload(p))
-                        mstore(add(buf, 102), shl(128, node))
-                    }
-                    node := th(buf, or(base, or(shl(32, add(j, 1)), ti)), 118)
-                    p := add(p, 16)
-                }
+                let done
+                p, done := climb(buf, ap, mp, or(lt_, shl(96, 2)), leaf, leaf, 9, p)
+                good := and(good, done)
+                node := shr(128, mload(mp))
                 leaf := and(tree, 0x1ff)
                 tree := shr(9, tree)
             }
+            if iszero(good) { revert(0, 0) }
             ok := eq(node, root)
         }
     }

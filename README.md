@@ -17,7 +17,7 @@ bytes4 result = verifier.verify(key, hash, signature);      // 0x024ad318 if val
 | --- | --- | ---: | ---: | ---: | ---: |
 | `Falcon512Verifier` | NIST round 3 (FIPS 206 not final) | 897 B | 666 B | 334,549 | 371,485 |
 | `MLDSA44Verifier` | FIPS 204 | 1,312 B | 2,420 B | 730,649 | 791,489 |
-| `SLHDSASHA2128sVerifier` | FIPS 205 | 32 B | 7,856 B | 716,522 | 864,462 |
+| `SLHDSASHA2128sVerifier` | FIPS 205 | 32 B | 7,856 B | 661,447 | 809,387 |
 
 Gas is what `forge test -vv` prints for one verification with every contract cold: execution, and execution + calldata + the 21,000 base. Falcon is measured with the signature expanded off chain (see below); a compressed signature costs 495,297 / 528,349.
 
@@ -34,7 +34,7 @@ Gas times the gas price. A verification transaction at three gas prices:
 | Falcon-512, expanded signature | 371,485 | 0.000037 ETH | 0.000371 ETH | 0.003715 ETH |
 | Falcon-512, compressed signature | 528,349 | 0.000053 ETH | 0.000528 ETH | 0.005283 ETH |
 | ML-DSA-44 | 791,489 | 0.000079 ETH | 0.000791 ETH | 0.007915 ETH |
-| SLH-DSA-SHA2-128s | 864,462 | 0.000086 ETH | 0.000864 ETH | 0.008645 ETH |
+| SLH-DSA-SHA2-128s | 809,387 | 0.000081 ETH | 0.000809 ETH | 0.008094 ETH |
 | A plain ETH transfer, for scale | 21,000 | 0.000002 ETH | 0.000021 ETH | 0.00021 ETH |
 
 Registering a key, once: about 0.0070 ETH for ML-DSA-44 and 0.0008 ETH for Falcon-512 at 1 gwei (execution gas of `register`, below). SLH-DSA registration stores nothing.
@@ -59,8 +59,8 @@ The gas numbers come from the test suite, which measures each verifier with ever
     execution 728859 calldata 308668
     transaction 1058527 EIP-7976 floor 1544968
   SLH-DSA-SHA2-128s
-    execution 716522 calldata 126940
-    transaction 864462
+    execution 661447 calldata 126940
+    transaction 809387
 ```
 
 `transaction` is execution + calldata + 21,000. `EIP-7976 floor` is the minimum the same transaction would cost with calldata priced at 64 gas per byte.
