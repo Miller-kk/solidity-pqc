@@ -6,7 +6,7 @@ import {ZKNOX_dilithium} from "./ZKNOX_dilithium.sol";
 import {KEY_BYTES, KEY_POLYS, POLY_BYTES} from "./ZKNOX_dilithium_core_packed.sol";
 import {f1600Fast170} from "./ZKNOX_shake_fast.sol";
 import {shake256AnyCompact} from "./ZKNOX_shake_compact.sol";
-import {nttFw} from "./ZKNOX_NTT_dilithium.sol";
+import {nttFwMont} from "./ZKNOX_NTT_dilithium_mont.sol";
 import {compact, q} from "./ZKNOX_dilithium_utils.sol";
 import {IPQVerifier, IERC7913SignatureVerifier} from "../interfaces/IPQVerifier.sol";
 
@@ -78,7 +78,7 @@ contract MLDSA44Verifier is IPQVerifier {
                     out := add(out, 128)
                 }
             }
-            uint256[] memory packed = compact(nttFw(t));
+            uint256[] memory packed = compact(nttFwMont(t));
             uint256 dst = base + (16 + i) * POLY_BYTES;
             assembly ("memory-safe") {
                 mstore(dst, 32)
@@ -101,8 +101,7 @@ contract MLDSA44Verifier is IPQVerifier {
 
     /// @dev FIPS 204 Alg. 30: SHAKE128(rho || s || r), three bytes at a time, the
     ///      23-bit values below q kept until there are 256. Coefficient i goes to
-    ///      field i mod 8 of word i / 8 at `dst` (the verifier's packed layout;
-    ///      the words must be zero on entry).
+    ///      field i mod 8 of word i / 8 at `dst` (the verifier's packed layout).
     function _rejNttPoly(bytes32 rho, uint256 s, uint256 r, uint256 dst, address helper) private view {
         uint256[25] memory st;
         assembly ("memory-safe") {
@@ -120,23 +119,59 @@ contract MLDSA44Verifier is IPQVerifier {
             mstore(add(st, 0x280), shl(63, 1))
         }
         uint256 n;
+        uint256 word;
         while (n < 256) {
             f1600Fast170(st, helper);
             assembly ("memory-safe") {
-                // 21 lanes = 168 bytes = 56 candidates, none split across blocks
-                let acc := 0
-                let bits := 0
-                for { let j := 0 } and(lt(j, 21), lt(n, 256)) { j := add(j, 1) } {
-                    acc := or(acc, shl(bits, mload(add(st, shl(5, j)))))
-                    bits := add(bits, 64)
-                    for {} and(gt(bits, 23), lt(n, 256)) {} {
-                        let c := and(acc, 0x7fffff)
-                        acc := shr(24, acc)
-                        bits := sub(bits, 24)
-                        if lt(c, q) {
-                            let p := add(dst, shl(5, shr(3, n)))
-                            mstore(p, or(mload(p), shl(shl(5, and(n, 7)), c)))
+                // 21 lanes = 168 bytes = 56 candidates. Three lanes are 192 bits,
+                // exactly eight candidates, so the block is read as seven groups
+                // with nothing carried between them. Kept coefficients collect in
+                // `word`, which is stored once it holds eight.
+                //
+                // A candidate is rejected with probability 1 - q/2^23 < 0.1%, so a
+                // group is first taken whole: its eight candidates spread into the
+                // eight 32-bit fields of one word (the output layout), all checked
+                // below q at once (field + 2^23 - q carries into bit 23 iff the
+                // field is >= q), and written with one store, shifted across the
+                // word boundary when n is not a multiple of 8. A group with a
+                // rejected candidate, or too close to 256, goes one by one.
+                for { let g := 0 } and(lt(g, 7), lt(n, 256)) { g := add(g, 1) } {
+                    let b := add(st, mul(g, 96))
+                    let w := or(or(mload(b), shl(64, mload(add(b, 32)))), shl(128, mload(add(b, 64))))
+                    let f := or(
+                        or(
+                            or(and(w, 0x7fffff), shl(32, and(shr(24, w), 0x7fffff))),
+                            or(shl(64, and(shr(48, w), 0x7fffff)), shl(96, and(shr(72, w), 0x7fffff)))
+                        ),
+                        or(
+                            or(shl(128, and(shr(96, w), 0x7fffff)), shl(160, and(shr(120, w), 0x7fffff))),
+                            or(shl(192, and(shr(144, w), 0x7fffff)), shl(224, and(shr(168, w), 0x7fffff)))
+                        )
+                    )
+                    if and(
+                        iszero(
+                            and(
+                                add(f, 0x00001fff00001fff00001fff00001fff00001fff00001fff00001fff00001fff),
+                                0x0080000000800000008000000080000000800000008000000080000000800000
+                            )
+                        ),
+                        lt(n, 249)
+                    ) {
+                        let sh := shl(5, and(n, 7))
+                        mstore(add(dst, shl(5, shr(3, n))), or(word, shl(sh, f)))
+                        word := shr(sub(256, sh), f)
+                        n := add(n, 8)
+                        continue
+                    }
+                    for { let k := 0 } lt(k, 192) { k := add(k, 24) } {
+                        let c := and(shr(k, w), 0x7fffff)
+                        if and(lt(c, q), lt(n, 256)) {
+                            word := or(word, shl(shl(5, and(n, 7)), c))
                             n := add(n, 1)
+                            if iszero(and(n, 7)) {
+                                mstore(add(dst, shl(5, sub(shr(3, n), 1))), word)
+                                word := 0
+                            }
                         }
                     }
                 }
