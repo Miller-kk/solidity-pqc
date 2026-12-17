@@ -8,6 +8,7 @@ import {f1600Fast170} from "./ZKNOX_shake_fast.sol";
 import {shake256AnyCompact} from "./ZKNOX_shake_compact.sol";
 import {nttFw} from "./ZKNOX_NTT_dilithium.sol";
 import {compact, q} from "./ZKNOX_dilithium_utils.sol";
+import {IPQVerifier, IERC7913SignatureVerifier} from "../interfaces/IPQVerifier.sol";
 
 /// @notice ML-DSA-44 with the public key registered once and kept as contract
 ///         code, instead of 21,216 expanded-key bytes in the calldata of every
@@ -18,10 +19,9 @@ import {compact, q} from "./ZKNOX_dilithium_utils.sol";
 ///         tr), so a registered pointer always holds the expansion of a real
 ///         public key. The verifier never checks that: it accepts any blob of
 ///         the right shape, and a malformed one verifies forgeries.
-/// @dev    `verify` does not look at `registered` (one SLOAD per verification).
-///         An account checks `registered(pointer)` once, when it stores the
-///         pointer, and from then on only passes the pointer it stored.
-contract MLDSA44CodeKey {
+/// @dev    `verify` only accepts the pointers `register` created (one storage
+///         read per verification, about 0.3% of its cost).
+contract MLDSA44Verifier is IPQVerifier {
     ZKNOX_dilithium public immutable verifier;
     address internal immutable f1600Helper;
 
@@ -37,8 +37,8 @@ contract MLDSA44CodeKey {
 
     /// @notice Expands a FIPS 204 ML-DSA-44 public key (rho || t1, 1312 bytes)
     ///         and stores the result as code.
-    /// @return pointer the address to pass to `verify`
-    function register(bytes calldata publicKey) external returns (address pointer) {
+    /// @return key the 20-byte pointer to the stored key, to pass to `verify`
+    function register(bytes calldata publicKey) external returns (bytes memory) {
         if (publicKey.length != 1312) revert BadPublicKeyLength();
         address helper = f1600Helper;
         bytes memory key = new bytes(KEY_BYTES);
@@ -94,8 +94,9 @@ contract MLDSA44CodeKey {
             mcopy(add(dst, 32), add(tr, 32), 64)
         }
 
-        pointer = SSTORE2.write(key);
+        address pointer = SSTORE2.write(key);
         registered[pointer] = true;
+        return abi.encodePacked(pointer);
     }
 
     /// @dev FIPS 204 Alg. 30: SHAKE128(rho || s || r), three bytes at a time, the
@@ -143,19 +144,28 @@ contract MLDSA44CodeKey {
         }
     }
 
-    /// @dev A pointer without a key blob reads as zeros or foreign code and fails
-    ///      the verifier's shape check (revert), never as a valid key.
-    ///
-    ///      Both entry points build the verifier's calldata in one pass: the key
+    /// @dev the pointer behind `key`, or zero if `register` did not create it
+    function _pointer(bytes calldata key) private view returns (address pointer) {
+        if (key.length != 20) return address(0);
+        pointer = address(bytes20(key));
+        if (!registered[pointer]) return address(0);
+    }
+
+    /// @dev Both entry points build the verifier's calldata in one pass: the key
     ///      goes from the pointer's code (after SSTORE2's STOP byte) straight to
     ///      its place in the call, with no intermediate `bytes` and no ABI
     ///      re-encoding. They leave through return/revert inside the assembly
     ///      block, so the memory above the free pointer is never handed back.
-    function verify(address pointer, bytes calldata m, bytes calldata signature, bytes calldata ctx)
+    ///
+    /// @notice Verifies a signature of a message of any length with a context
+    ///         string (FIPS 204 ML-DSA.Verify).
+    function verifyMessage(bytes calldata key, bytes calldata m, bytes calldata signature, bytes calldata ctx)
         external
         view
         returns (bool)
     {
+        address pointer = _pointer(key);
+        if (pointer == address(0)) return false;
         address v = address(verifier);
         bytes4 selector = bytes4(keccak256("verify(bytes,bytes,bytes,bytes)"));
         assembly {
@@ -190,7 +200,11 @@ contract MLDSA44CodeKey {
         }
     }
 
-    function verify(address pointer, bytes32 m, bytes calldata signature) external view returns (bytes4) {
+    /// @inheritdoc IERC7913SignatureVerifier
+    /// @dev The 32-byte hash is the message, with an empty context.
+    function verify(bytes calldata key, bytes32 m, bytes calldata signature) external view returns (bytes4) {
+        address pointer = _pointer(key);
+        if (pointer == address(0)) return 0xffffffff;
         address v = address(verifier);
         bytes4 selector = bytes4(keccak256("verify(bytes,bytes32,bytes)"));
         assembly {

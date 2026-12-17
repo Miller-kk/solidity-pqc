@@ -18,6 +18,7 @@ According to the upstream commit log, `helpers/f1600_170.hex` builds on the Kecc
 
 ## Written here
 
-- `src/slhdsa/SLHDSASHA2128s.sol`, `test/slhdsa/SLHDSASHA2128s.t.sol`
-- `src/mldsa/MLDSA44CodeKey.sol`, `test/mldsa/CodeKey.t.sol`, `test/falcon/Falcon512.t.sol`, `test/F1600Helper.sol`
-- `test/mldsa/vectors/mldsa44.json`, `test/slhdsa/vectors/slhdsa_sha2_128s.json`: generated with `@noble/post-quantum` (MIT) by the `gen.mjs` next to them.
+- `src/interfaces/`, `src/examples/`, `script/`, `js/`
+- `src/falcon/Falcon512Verifier.sol`, `src/mldsa/MLDSA44Verifier.sol`, `src/slhdsa/SLHDSASHA2128sVerifier.sol`
+- every test except `test/mldsa/dilithiumKATS.t.sol`
+- `test/mldsa/vectors/mldsa44.json`, `test/slhdsa/vectors/slhdsa_sha2_128s.json`, `test/falcon/vectors/falcon512_noble.json`: generated with `@noble/post-quantum` (MIT) by the `gen.mjs` next to them.

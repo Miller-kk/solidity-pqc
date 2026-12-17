@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.25;
 
+import {IPQVerifier, IERC7913SignatureVerifier} from "../interfaces/IPQVerifier.sol";
+
 /// @notice SLH-DSA-SHA2-128s signature verification (FIPS 205, category 1).
 ///         n = 16, h = 63, d = 7, h' = 9, a = 12, k = 14, lg_w = 4, m = 30:
 ///         32-byte public key (PK.seed || PK.root), 7856-byte signature
@@ -9,12 +11,20 @@ pragma solidity ^0.8.25;
 /// @dev    Pure verification (slh_verify, Alg. 24): the message is bound as
 ///         M' = 0x00 || len(ctx) || ctx || M. No chain id, contract or nonce is
 ///         bound here; the calling account puts them in the message.
-contract SLHDSASHA2128s {
+contract SLHDSASHA2128sVerifier is IPQVerifier {
     uint256 internal constant SIG_BYTES = 7856;
+
+    error BadPublicKey();
+
+    /// @notice The 32-byte public key is its own key: nothing is stored.
+    function register(bytes calldata publicKey) external pure returns (bytes memory) {
+        if (publicKey.length != 32) revert BadPublicKey();
+        return publicKey;
+    }
 
     /// @return true if `signature` is a valid signature of `m` with context `ctx`
     ///         under `pk`; false for an invalid signature or malformed lengths.
-    function verify(bytes calldata pk, bytes calldata m, bytes calldata signature, bytes calldata ctx)
+    function verifyMessage(bytes calldata pk, bytes calldata m, bytes calldata signature, bytes calldata ctx)
         external
         view
         returns (bool)
@@ -23,11 +33,12 @@ contract SLHDSASHA2128s {
         return _verify(pk, signature, abi.encodePacked(bytes1(0), bytes1(uint8(ctx.length)), ctx, m));
     }
 
-    /// @notice Same with a 32-byte message and an empty context.
-    /// @return this function's selector if valid, 0xFFFFFFFF otherwise
+    /// @inheritdoc IERC7913SignatureVerifier
+    /// @dev The 32-byte hash is the message, with an empty context.
     function verify(bytes calldata pk, bytes32 m, bytes calldata signature) external view returns (bytes4) {
-        if (_verify(pk, signature, abi.encodePacked(bytes2(0), m))) return bytes4(keccak256("verify(bytes,bytes32,bytes)"));
-        return 0xFFFFFFFF;
+        return _verify(pk, signature, abi.encodePacked(bytes2(0), m))
+            ? IERC7913SignatureVerifier.verify.selector
+            : bytes4(0xffffffff);
     }
 
     /// @dev slh_verify_internal (Alg. 20) on M' = `mPrime`.

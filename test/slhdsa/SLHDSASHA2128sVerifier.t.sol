@@ -2,11 +2,11 @@
 pragma solidity ^0.8.25;
 
 import {Test, console} from "forge-std/Test.sol";
-import {SLHDSASHA2128s} from "../../src/slhdsa/SLHDSASHA2128s.sol";
+import {SLHDSASHA2128sVerifier} from "../../src/slhdsa/SLHDSASHA2128sVerifier.sol";
 
 /// keys and signatures from the noble post-quantum JS library (vectors/gen.mjs)
-contract SLHDSASHA2128sTest is Test {
-    SLHDSASHA2128s slh;
+contract SLHDSASHA2128sVerifierTest is Test {
+    SLHDSASHA2128sVerifier slh;
     string json;
 
     struct Vector {
@@ -17,7 +17,7 @@ contract SLHDSASHA2128sTest is Test {
     }
 
     function setUp() public {
-        slh = new SLHDSASHA2128s();
+        slh = new SLHDSASHA2128sVerifier();
         json = vm.readFile("test/slhdsa/vectors/slhdsa_sha2_128s.json");
     }
 
@@ -32,7 +32,7 @@ contract SLHDSASHA2128sTest is Test {
     function test_vectors_verify() public view {
         for (uint256 i = 0; i < 4; i++) {
             Vector memory v = _vec(i);
-            assertTrue(slh.verify(v.pk, v.m, v.sig, v.ctx), vm.toString(i));
+            assertTrue(slh.verifyMessage(v.pk, v.m, v.sig, v.ctx), vm.toString(i));
             if (v.m.length == 32) {
                 // the bytes32 entry has an empty context
                 bytes4 r = slh.verify(v.pk, bytes32(v.m), v.sig);
@@ -51,32 +51,35 @@ contract SLHDSASHA2128sTest is Test {
         uint16[9] memory at = [uint16(0), 16, 40, 2928, 3472, 3500, 7200, 7855, 15];
         for (uint256 k = 0; k < at.length; k++) {
             v.sig[at[k]] ^= 0x01;
-            assertFalse(slh.verify(v.pk, v.m, v.sig, v.ctx), vm.toString(at[k]));
+            assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, v.ctx), vm.toString(at[k]));
             v.sig[at[k]] ^= 0x01;
         }
-        assertTrue(slh.verify(v.pk, v.m, v.sig, v.ctx));
+        assertTrue(slh.verifyMessage(v.pk, v.m, v.sig, v.ctx));
 
         v.m[31] ^= 0x01;
-        assertFalse(slh.verify(v.pk, v.m, v.sig, v.ctx));
+        assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, v.ctx));
         v.m[31] ^= 0x01;
-        assertFalse(slh.verify(v.pk, v.m, v.sig, ""));
-        assertFalse(slh.verify(v.pk, v.m, v.sig, "ctx-2"));
+        assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, ""));
+        assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, "ctx-2"));
         v.pk[0] ^= 0x01; // PK.seed
-        assertFalse(slh.verify(v.pk, v.m, v.sig, v.ctx));
+        assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, v.ctx));
         v.pk[0] ^= 0x01;
         v.pk[31] ^= 0x01; // PK.root
-        assertFalse(slh.verify(v.pk, v.m, v.sig, v.ctx));
+        assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, v.ctx));
         v.pk[31] ^= 0x01;
-        assertFalse(slh.verify(_vec(0).pk, v.m, v.sig, v.ctx));
+        assertFalse(slh.verifyMessage(_vec(0).pk, v.m, v.sig, v.ctx));
     }
 
-    function test_malformed_lengths() public view {
+    function test_malformed_lengths() public {
         Vector memory v = _vec(0);
-        assertFalse(slh.verify(v.pk, v.m, abi.encodePacked(v.sig, bytes1(0)), v.ctx));
-        assertFalse(slh.verify(v.pk, v.m, new bytes(7855), v.ctx));
-        assertFalse(slh.verify(abi.encodePacked(v.pk, bytes1(0)), v.m, v.sig, v.ctx));
-        assertFalse(slh.verify(v.pk, v.m, v.sig, new bytes(256)));
+        assertFalse(slh.verifyMessage(v.pk, v.m, abi.encodePacked(v.sig, bytes1(0)), v.ctx));
+        assertFalse(slh.verifyMessage(v.pk, v.m, new bytes(7855), v.ctx));
+        assertFalse(slh.verifyMessage(abi.encodePacked(v.pk, bytes1(0)), v.m, v.sig, v.ctx));
+        assertFalse(slh.verifyMessage(v.pk, v.m, v.sig, new bytes(256)));
         assertEq(slh.verify(v.pk, bytes32(v.m), new bytes(0)), bytes4(0xFFFFFFFF));
+        assertEq(slh.register(v.pk), v.pk);
+        vm.expectRevert(SLHDSASHA2128sVerifier.BadPublicKey.selector);
+        slh.register(new bytes(31));
     }
 
     function test_gas_verify() public view {
