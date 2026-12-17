@@ -1,5 +1,7 @@
 # solidity-pqc
 
+[![test](https://github.com/Miller-kk/solidity-pqc/actions/workflows/test.yml/badge.svg)](https://github.com/Miller-kk/solidity-pqc/actions/workflows/test.yml)
+
 Post-quantum signature verification for the EVM. Signature formats and verification algorithms are the standard ones; this repository collects the cheapest public implementations and puts them in a form that is easy to use.
 
 > **Unaudited research code. Do not use it to protect real funds.**
