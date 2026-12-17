@@ -1,3 +1,4 @@
+BonsaiVerifierTest:test_gas() (gas: 54039730)
 Falcon512Test:test_gas_verify() (gas: 107097957)
 Falcon512VerifierTest:test_gas() (gas: 3898508)
 KATDilithiumTest:testVerify() (gas: 888979)
