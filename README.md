@@ -182,6 +182,22 @@ The gas differences come from calldata, not from arithmetic: the same kernel run
 - The contract is generated: `python3 tools/gen_bonsai.py` writes it from `tools/BonsaiVerifier.sol.in`, deriving the unrolled BLAKE2s rounds from the RFC 7693 permutation table.
 - It must be compiled with the legacy pipeline (`via_ir = false`) at about 20,000 optimizer runs; the IR pipeline fails on the unrolled compression. `foundry.toml` does this with a compiler profile restricted to that file. It is not part of `script/Deploy.s.sol`.
 
+## Experimental: leanSPHINCS and leanXMSS (Ethereum Foundation)
+
+The verifiers of [ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs) and [ethereum/lean-xmss](https://github.com/ethereum/lean-xmss), vendored unmodified for comparison. Both are hash-based schemes redesigned around Keccak-256, with Lean 4 proofs of their security; leanSPHINCS is the signature [EIP-8288](https://eips.ethereum.org/EIPS/eip-8288) (draft) aggregates for transactions, leanXMSS the one the consensus-layer drafts use. **Both are under audit upstream and may change: do not use them for real funds.**
+
+| | Public key | Signature | Execution gas | Whole transaction |
+| --- | ---: | ---: | ---: | ---: |
+| leanSPHINCS | 40 B | 6,772 B | 86,639 | 296,890 |
+| leanXMSS | 40 B | 2,264 B | 24,159 | 117,250 |
+
+Here the whole transaction is the EIP-7623 calldata floor (10 gas per token), which is above execution + calldata (217,995 and 83,659) for signatures this size. With calldata at 64 gas per byte (EIP-7976) it is 475,912 and 187,144.
+
+- They are not behind this repository's interface. They take a 40-byte message, not a 32-byte hash, and are called as upstream defines them: `verify(pk, message, sig)` returns a `bool`.
+- The bytecode is upstream's Geas output, deployed from `helpers/leansphincs.hex` and `helpers/leanxmss.hex`. `src/experimental/lean/` holds upstream's interfaces and the libraries that check its code hash (commits in [THIRD_PARTY.md](THIRD_PARTY.md)). They are not part of `script/Deploy.s.sol`.
+- leanSPHINCS is stateless, with a limit of about 130,000 signatures per key in its standard profile. leanXMSS is stateful: one signature per leaf index, and two signatures at one index break the key. Neither limit can be seen by a verifier.
+- `test/experimental/Lean.t.sol` checks one upstream test vector of each: it verifies, and a byte flipped every 61 bytes of the signature, or in any byte of the key or the message, is refused.
+
 ## Things to know before using it
 
 - **No domain binding.** A verifier checks a signature over `hash` and nothing else. The account must make `hash` commit to the chain and to itself (an EIP-712 digest, an ERC-4337 userOpHash), or a signature is also valid elsewhere.
